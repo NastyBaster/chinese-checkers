@@ -2,7 +2,11 @@
 
 Chinese checkers (Sternhalma) for 2 to 6 players. The board plays pass and play on one screen, and the same page can join a live room for six phones.
 
-Play: https://nastybaster.github.io/chinese-checkers/
+Play together: https://nastybaster.github.io/chinese-checkers/ (one room, six seats, no codes)
+Pass and play on one screen: https://nastybaster.github.io/chinese-checkers/?local=1
+
+The room server is a Cloudflare Worker with one Durable Object and a fixed room name:
+https://chinese-checkers-room.rsn007.workers.dev
 
 - 121 holes on a six-pointed star, six home triangles of ten pieces.
 - Two to six players. Seats are spread evenly round the star: opposite triangles for two, alternating for three, and so on.
@@ -17,13 +21,13 @@ The server is authoritative. It checks the turn, the adjacency, the jump legalit
 
 Seats: six. A player claims a free seat on arrival; the host starts once two are seated and the seats lock, so later arrivals watch. A browser that reloads reclaims its own seat with the token it keeps in local storage. A reset starts a new game and frees every seat.
 
-Deploy it, then point the page at it:
+It is deployed and the page points at it. To redeploy:
 
 ```
-npx wrangler deploy
-# then set ROOM_URL in index.html to the Worker's websocket address
-# e.g. var ROOM_URL = 'wss://chinese-checkers-room.<account>.workers.dev/ws';
+CLOUDFLARE_ACCOUNT_ID=<account id> npx wrangler deploy
 ```
+
+`index.html` holds the room address in `ROOM_URL` (`wss://chinese-checkers-room.rsn007.workers.dev/ws`). Leave it empty and the page only does pass and play.
 
 `wrangler.toml` binds the room class as `ROOM` with a SQLite-backed Durable Object migration, which is what the Workers free plan uses.
 
