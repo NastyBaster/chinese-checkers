@@ -225,6 +225,21 @@ export class GameRoom {
     });
   }
 
+  /* The socket upgrade. acceptWebSocket is the hibernation path: the room can be
+     evicted and wake up with its sockets and state intact. */
+  async fetch(request) {
+    if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') {
+      return jsonResponse({ error: 'expected a websocket upgrade' }, 426);
+    }
+    var pair = new WebSocketPair();
+    var client = pair[0];
+    var server = pair[1];
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ seat: null });
+    this.sendTo(server, this.stateFor(server));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
   async save() {
     this.room.v++;
     await this.ctx.storage.put('room', this.room);
