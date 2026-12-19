@@ -256,6 +256,7 @@
       <button id="btnWatch">Just watch</button>
     </div>
     <p class="tiny" id="lobbyHint"></p>
+    <p class="tiny"><a href="#" id="linkReset" hidden>Start a new game and free the seats</a></p>
     <p class="tiny"><a href="?local=1" id="linkLocal">Play on this screen instead</a></p>
   </div>
 </div>
@@ -995,6 +996,7 @@
     seatBtn.hidden = seated || !(room.you && room.you.canJoin);
     watchBtn.hidden = seated;
     startBtn.hidden = !(room.you && room.you.isHost);
+    document.getElementById('linkReset').hidden = !seated;
     startBtn.disabled = !(room.you && room.you.canStart);
 
     if (seated) {
@@ -1035,6 +1037,10 @@
   });
   document.getElementById('btnStart2').addEventListener('click', function () {
     net.send({ t: 'start' });
+  });
+  document.getElementById('linkReset').addEventListener('click', function (e) {
+    e.preventDefault();
+    net.send({ t: 'reset' });
   });
 
   buildBoard();
