@@ -1019,6 +1019,7 @@
   }
 
   document.getElementById('btnSeat').addEventListener('click', function () {
+    if (room && room.you && room.you.seat !== null) return;   // already at the table
     lobbyDismissed = false;
     net.send({ t: 'join', token: getToken() });
   });

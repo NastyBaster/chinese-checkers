@@ -331,6 +331,14 @@ export class GameRoom {
   /* ---------- messages ---------- */
   async onJoin(ws, msg) {
     var r = this.room;
+    // A socket that already holds a seat keeps it: joining twice must never
+    // consume a second seat.
+    var held = this.seatOf(ws);
+    if (held !== null && r.seats[held]) {
+      this.sendTo(ws, this.stateFor(ws));
+      this.sendTo(ws, { t: 'seat', seat: held, token: r.seats[held].token });
+      return;
+    }
     var token = typeof msg.token === 'string' ? msg.token : '';
     var seat = null, i;
 
