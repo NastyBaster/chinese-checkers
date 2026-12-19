@@ -153,6 +153,21 @@
   .winbadge{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px}
   .winbadge .dot{width:20px;height:20px;border-radius:50%;box-shadow:0 0 24px -2px var(--c)}
 
+  .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);z-index:40;
+    background:#1b2434;border:1px solid var(--line);color:var(--txt);font-size:13.5px;font-weight:500;
+    padding:11px 16px;border-radius:12px;box-shadow:0 18px 40px -18px #000;opacity:0;pointer-events:none;
+    transition:opacity .18s,transform .18s;max-width:calc(100vw - 40px);text-align:center}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  ul.seats{list-style:none;margin:0 0 16px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  ul.seats li{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:10px;background:#ffffff08;border:1px solid #ffffff10;font-size:12.5px;color:var(--muted)}
+  ul.seats li.taken{color:var(--txt)}
+  ul.seats li .pdot{width:10px;height:10px;border-radius:50%;background:#2b3444;flex:0 0 auto}
+  ul.seats li .who{margin-left:auto;font-size:11px;color:#8b97ad}
+  .lobbybtns{display:flex;gap:8px}
+  .lobbybtns button{flex:1}
+  .tiny{margin:12px 0 0;font-size:11.5px;color:#77839a}
+
   @media (max-width:859px){
     .app{padding:12px 12px calc(12px + env(safe-area-inset-bottom));gap:10px}
     main{display:flex;flex-direction:column;gap:10px;flex:initial}
@@ -221,6 +236,22 @@
     <p>Pick how many players share this screen. Seats are spread evenly around the star.</p>
     <div class="counts" id="counts"></div>
     <button class="primary wide" id="btnStart">Start game</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="overlay" id="lobby" hidden>
+  <div class="sheet">
+    <h2>Chinese Checkers</h2>
+    <p id="lobbyNote">One room, six seats. Take a seat when you arrive.</p>
+    <ul class="seats" id="seatList"></ul>
+    <div class="lobbybtns">
+      <button class="primary" id="btnSeat">Take a seat</button>
+      <button class="primary" id="btnStart2" hidden>Start game</button>
+      <button id="btnWatch">Just watch</button>
+    </div>
+    <p class="tiny" id="lobbyHint"></p>
   </div>
 </div>
 
@@ -433,6 +464,13 @@
   var history = [];          // undo stack
   var playerCount = 4;
   var pieceEls = {};         // holeKey -> <g class=piece>
+
+  /* The room server. Leave empty for pass and play; set it to the Worker's
+     websocket address (wss://.../ws) to play the live room instead. */
+  var ROOM_URL = '';
+  var LIVE = !!ROOM_URL;
+  var room = null;           // latest room state from the server
+  var net = null;            // the socket
 
   function el(tag, attrs, parent) {
     var n = document.createElementNS(NS, tag);
@@ -648,6 +686,25 @@
   }
 
   /* ---------- chrome ---------- */
+  /* Who sits at the table: local seats, or the room's seats. */
+  function playersView() {
+    if (!LIVE) {
+      return state ? state.players.map(function (p) {
+        return { index: p.index, name: PALETTE[p.index].name, connected: true, you: false };
+      }) : [];
+    }
+    if (!state || !room) return [];
+    return room.order.map(function (seatIndex, pIdx) {
+      var s = room.seats[seatIndex];
+      return {
+        index: pIdx,
+        name: PALETTE[pIdx].name,
+        connected: !!(s && s.connected),
+        you: !!(room.you && room.you.seat === seatIndex)
+      };
+    });
+  }
+
   function renderChrome() {
     var pill = document.getElementById('turnpill');
     var dot = document.getElementById('turnDot');
@@ -672,7 +729,7 @@
     }
 
     list.innerHTML = '';
-    state.players.forEach(function (p) {
+    playersView().forEach(function (p) {
       var c = PALETTE[p.index];
       var li = document.createElement('li');
       li.className = 'prow' + (state.turn === p.index && state.winner === null ? ' active' : '');
@@ -680,14 +737,19 @@
       var home = E.homeCount(state, p.index);
       li.innerHTML =
         '<span class="pdot" style="background:' + c.main + '"></span>' +
-        '<span class="pname">' + c.name + '</span>' +
-        '<span class="pprog">' + home + '/10</span>';
+        '<span class="pname">' + c.name + (p.you ? ' (you)' : '') + '</span>' +
+        '<span class="pprog">' + home + '/10</span>' +
+        (LIVE ? '<span class="pconn' + (p.connected ? ' on' : '') + '"></span>' : '');
       list.appendChild(li);
     });
 
     undo.disabled = history.length === 0 || busy;
     if (state.winner !== null) {
       hint.innerHTML = '<b>' + PALETTE[state.winner].name + '</b> filled the far triangle.';
+    } else if (LIVE && room && room.you && room.you.seat === null) {
+      hint.innerHTML = 'You are watching. A new game frees the seats.';
+    } else if (LIVE && room && room.you && room.you.player !== state.turn) {
+      hint.innerHTML = '<b>' + PALETTE[state.turn].name + '</b> is thinking.';
     } else if (sel) {
       hint.innerHTML = 'Tap a highlighted hole. <b>' + Object.keys(targets).length + '</b> moves available.';
     } else {
@@ -698,6 +760,10 @@
   /* ---------- interaction ---------- */
   function onHole(kk) {
     if (!state || busy || state.winner !== null) return;
+    if (LIVE) {
+      if (!room || !room.you || room.you.player === null) return;
+      if (state.turn !== room.you.player) return;
+    }
     if (targets[kk]) { doMove(sel, kk); return; }
     if (state.board[kk] === state.turn) {
       sel = (sel === kk) ? null : kk;
@@ -710,6 +776,12 @@
   }
 
   function doMove(from, to) {
+    if (LIVE) {
+      sel = null; targets = {};
+      renderHints(); renderChrome();
+      net.send({ t: 'move', from: from, to: to });
+      return;
+    }
     var res = E.applyMove(state, from, to);
     if (!res.ok) { renderHints(); renderChrome(); return; }
     history.push(state);
@@ -789,14 +861,190 @@
     });
   })();
 
+
+  /* ================= live room ================= */
+  var lobbyDismissed = false;
+  var resetArmed = 0;
+
+  function setTagline(t) { document.getElementById('tagline').textContent = t; }
+
+  function getToken() { try { return localStorage.getItem('cc-token') || ''; } catch (e) { return ''; } }
+  function setToken(t) {
+    try { if (t) localStorage.setItem('cc-token', t); else localStorage.removeItem('cc-token'); } catch (e) {}
+  }
+
+  var flashTimer = null;
+  function flash(msg) {
+    var t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('on');
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(function () { t.classList.remove('on'); }, 2600);
+  }
+
+  net = {
+    ws: null,
+    tries: 0,
+    send: function (o) {
+      if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o));
+    },
+    connect: function () {
+      var self = this;
+      var ws;
+      try { ws = new WebSocket(ROOM_URL); } catch (e) { flash('Cannot reach the room.'); return; }
+      this.ws = ws;
+      ws.onopen = function () {
+        self.tries = 0;
+        self.send({ t: 'join', token: getToken() });
+      };
+      ws.onmessage = function (ev) {
+        var m;
+        try { m = JSON.parse(ev.data); } catch (e) { return; }
+        onServerMessage(m);
+      };
+      ws.onclose = function () {
+        self.tries++;
+        flash('Lost the room. Reconnecting...');
+        setTimeout(function () { self.connect(); }, Math.min(900 * self.tries, 5000));
+      };
+    }
+  };
+
+  function onServerMessage(m) {
+    if (m.t === 'state') return applyServerState(m);
+    if (m.t === 'seat') { setToken(m.token); return; }
+    if (m.t === 'seats-freed') { setToken(''); lobbyDismissed = false; return; }
+    if (m.t === 'notice') { flash(m.message); return; }
+    if (m.t === 'error') { flash(m.message); return; }
+  }
+
+  function applyServerState(m) {
+    var prev = state;
+    room = m;
+
+    if (m.game) {
+      var g = m.game;
+      var chained = prev && g.moves === prev.moves + 1 && g.last && g.last.path;
+      state = g;
+      document.getElementById('setup').hidden = true;
+      document.getElementById('lobby').hidden = true;
+
+      if (chained) {
+        var elem = pieceEls[g.last.from];
+        if (elem) { delete pieceEls[g.last.from]; pieceEls[g.last.to] = elem; }
+        busy = true;
+        renderHomes(); renderHints(); renderChrome();
+        var done = function () {
+          busy = false;
+          renderPieces(); renderHomes(); renderHints(); renderChrome();
+          if (g.winner !== null) showWin();
+        };
+        if (elem) animateAlong(elem, g.last.path, done); else done();
+        return;
+      }
+
+      if (!prev || prev.moves !== g.moves) {
+        pieceEls = {};
+        document.getElementById('pieceLayer').innerHTML = '';
+      }
+      renderHomes(); renderPieces(); renderHints(); renderChrome();
+      if (g.winner !== null && (!prev || prev.winner === null)) showWin();
+      return;
+    }
+
+    state = null; pieceEls = {}; sel = null; targets = {};
+    document.getElementById('pieceLayer').innerHTML = '';
+    document.getElementById('over').hidden = true;
+    renderHomes(); renderHints(); renderChrome();
+    renderLobby();
+  }
+
+  function renderLobby() {
+    if (!room) return;
+    var sheet = document.getElementById('lobby');
+    var seated = !!(room.you && room.you.seat !== null);
+    var show = room.phase === 'lobby' && !(lobbyDismissed && !seated);
+    sheet.hidden = !show;
+    if (!show) return;
+
+    var list = document.getElementById('seatList');
+    list.innerHTML = '';
+    room.seats.forEach(function (s, i) {
+      var mine = room.you && room.you.seat === i;
+      var li = document.createElement('li');
+      li.className = s ? 'taken' : '';
+      li.innerHTML = '<span class="pdot" style="background:' + (s ? (s.connected ? '#37d67a' : '#3d7ceb') : '#2b3444') + '"></span>' +
+        '<span>Seat ' + (i + 1) + '</span>' +
+        '<span class="who">' + (mine ? 'you' : (s ? (s.connected ? 'playing' : 'away') : 'free')) + '</span>';
+      list.appendChild(li);
+    });
+
+    var seatBtn = document.getElementById('btnSeat');
+    var watchBtn = document.getElementById('btnWatch');
+    var startBtn = document.getElementById('btnStart2');
+    var hint = document.getElementById('lobbyHint');
+    var note = document.getElementById('lobbyNote');
+
+    seatBtn.hidden = seated || !(room.you && room.you.canJoin);
+    watchBtn.hidden = seated;
+    startBtn.hidden = !(room.you && room.you.isHost);
+    startBtn.disabled = !(room.you && room.you.canStart);
+
+    if (seated) {
+      note.textContent = 'You are at the table. The seats lock when the game starts.';
+      hint.textContent = room.you.isHost
+        ? (room.you.canStart ? 'Start when everyone is seated.' : 'One more player and you can start.')
+        : 'Waiting for the host to start.';
+    } else {
+      note.textContent = room.locked
+        ? 'The game is under way. You are watching this one.'
+        : 'One room, six seats. Take a seat when you arrive.';
+      hint.textContent = room.locked ? 'A new game frees the seats.' : '';
+    }
+  }
+
+  function requestReset() {
+    if (!room || !room.you || room.you.seat === null) { flash('Only players can start a new game.'); return; }
+    var b = document.getElementById('btnNew');
+    if (!resetArmed) {
+      b.textContent = 'Tap again to reset';
+      resetArmed = setTimeout(function () { resetArmed = 0; b.textContent = 'New game'; }, 4000);
+      return;
+    }
+    clearTimeout(resetArmed);
+    resetArmed = 0;
+    b.textContent = 'New game';
+    net.send({ t: 'reset' });
+  }
+
+  document.getElementById('btnSeat').addEventListener('click', function () {
+    lobbyDismissed = false;
+    net.send({ t: 'join', token: getToken() });
+  });
+  document.getElementById('btnWatch').addEventListener('click', function () {
+    lobbyDismissed = true;
+    document.getElementById('lobby').hidden = true;
+  });
+  document.getElementById('btnStart2').addEventListener('click', function () {
+    net.send({ t: 'start' });
+  });
+
   buildBoard();
   renderChrome();
 
-  // Optional deep link: ?players=4 opens straight into a game.
-  (function () {
+  if (LIVE) {
+    setTagline('One room \u00b7 six seats');
+    document.getElementById('setup').hidden = true;
+    document.getElementById('btnUndo').hidden = true;
+    document.getElementById('btnNew').addEventListener('click', requestReset);
+    document.getElementById('btnAgain').addEventListener('click', requestReset);
+    net.connect();
+  } else {
+    // Optional deep link: ?players=4 opens straight into a game.
     var q = parseInt(new URLSearchParams(location.search).get('players'), 10);
     if (q >= 2 && q <= 6) { playerCount = q; startGame(q); }
-  })();
+  }
   window.__cc = {
     get state() { return state; },
     startGame: startGame, onHole: onHole, engine: E, showWin: showWin,
