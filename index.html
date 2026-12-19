@@ -150,6 +150,7 @@
   .counts button{padding:14px 0;font-size:17px;border-radius:12px}
   .counts button[aria-pressed="true"]{background:#3d7ceb;border-color:#4a86ee;box-shadow:0 8px 22px -14px #3d7ceb}
   .sheet .wide{width:100%;padding:13px;font-size:15px}
+  .sheet .online{margin-top:8px;font-size:14px;padding:11px}
   .winbadge{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px}
   .winbadge .dot{width:20px;height:20px;border-radius:50%;box-shadow:0 0 24px -2px var(--c)}
 
@@ -167,6 +168,8 @@
   .lobbybtns{display:flex;gap:8px}
   .lobbybtns button{flex:1}
   .tiny{margin:12px 0 0;font-size:11.5px;color:#77839a}
+  .tiny a{color:#8fb4f0;text-decoration:none}
+  .tiny a:hover{text-decoration:underline}
 
   @media (max-width:859px){
     .app{padding:12px 12px calc(12px + env(safe-area-inset-bottom));gap:10px}
@@ -236,6 +239,7 @@
     <p>Pick how many players share this screen. Seats are spread evenly around the star.</p>
     <div class="counts" id="counts"></div>
     <button class="primary wide" id="btnStart">Start game</button>
+    <button class="ghost wide online" id="btnOnline" hidden>Play online with the family</button>
   </div>
 </div>
 
@@ -252,6 +256,7 @@
       <button id="btnWatch">Just watch</button>
     </div>
     <p class="tiny" id="lobbyHint"></p>
+    <p class="tiny"><a href="?local=1" id="linkLocal">Play on this screen instead</a></p>
   </div>
 </div>
 
@@ -468,7 +473,8 @@
   /* The room server. Leave empty for pass and play; set it to the Worker's
      websocket address (wss://.../ws) to play the live room instead. */
   var ROOM_URL = '';
-  var LIVE = !!ROOM_URL;
+  var FORCE_LOCAL = new URLSearchParams(location.search).has('local');
+  var LIVE = !!ROOM_URL && !FORCE_LOCAL;
   var room = null;           // latest room state from the server
   var net = null;            // the socket
 
@@ -1034,6 +1040,11 @@
   buildBoard();
   renderChrome();
 
+  if (ROOM_URL && !LIVE) {
+    var onlineBtn = document.getElementById('btnOnline');
+    onlineBtn.hidden = false;
+    onlineBtn.addEventListener('click', function () { location.href = location.pathname; });
+  }
   if (LIVE) {
     setTagline('One room \u00b7 six seats');
     document.getElementById('setup').hidden = true;
