@@ -472,7 +472,7 @@
 
   /* The room server. Leave empty for pass and play; set it to the Worker's
      websocket address (wss://.../ws) to play the live room instead. */
-  var ROOM_URL = '';
+  var ROOM_URL = 'wss://chinese-checkers-room.rsn007.workers.dev/ws';
   var FORCE_LOCAL = new URLSearchParams(location.search).has('local');
   var LIVE = !!ROOM_URL && !FORCE_LOCAL;
   var room = null;           // latest room state from the server
